@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Reads Apple AirTags over NFC or from the found.apple.com link and prints an examination record.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AirTag Tag Reader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: forensic evidence capture, printed for a client
+   IDEA an evidence-bag label / exhibit sheet: one record per tag, signed off
+   PICTURE the tag record card itself, filled live from the NFC read
+   COLOUR white ground, ink, teal working colour, claret for warnings
+   TYPE Libre Franklin 800 display + Libre Franklin text
+   LAYOUT laptop: capture panel left, live record right; phone: capture then record */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15171a);--panel:light-dark(#f4f6f7,#1e2226);--ink:light-dark(#16181a,#eef0f2);--mute:light-dark(#5b636b,#a3abb3);--line:light-dark(#d6dbdf,#343a40);--teal:light-dark(#0d6e78,#4fc3cf);--claret:light-dark(#990f3d,#ff7a9c);--ok:light-dark(#1d7a3a,#62d48a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{max-width:1240px;margin:0 auto;padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header.band{padding-bottom:8px}
+h1{font-weight:800;font-size:clamp(30px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
+h2{font-size:20px;margin:0 0 12px;letter-spacing:-.01em}
+.lede{color:var(--mute);max-width:68ch;margin:0}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+.stack-gap>*+*{margin-top:16px}
+button,.btn{font:600 16px/1 inherit;font-family:inherit;border-radius:8px;border:1px solid var(--teal);background:var(--teal);color:var(--bg);padding:13px 18px;min-height:46px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+button.ghost,.btn.ghost{background:transparent;color:var(--teal)}
+button:hover{filter:brightness(1.08)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid color-mix(in srgb,var(--teal) 45%,transparent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:5px}
+input,select,textarea{width:100%;font:16px/1.4 inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+textarea{min-height:76px;resize:vertical}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.fields .full{grid-column:1/-1}
+.status{font-size:15px;padding:10px 12px;border-radius:7px;border-left:4px solid var(--mute);background:var(--bg)}
+.status.ok{border-color:var(--ok)}.status.warn{border-color:var(--claret)}.status.live{border-color:var(--teal)}
+.pulse{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--teal);animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+.how{font-size:15px;color:var(--mute);margin:0;padding-left:20px}
+.how li+li{margin-top:4px}
+/* record card */
+.card{border:2px solid var(--ink);border-radius:4px;background:var(--bg)}
+.card-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;border-bottom:2px solid var(--ink)}
+.card-head b{font-size:22px;letter-spacing:-.01em}
+.tagno{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;white-space:nowrap}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0}
+.kv div{padding:9px 18px;border-bottom:1px solid var(--line);font-size:15px}
+.kv div:nth-child(odd){color:var(--mute);font-weight:500;padding-right:8px}
+.kv div:nth-child(even){font-weight:600;overflow-wrap:anywhere}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;font-weight:500}
+.sub{padding:10px 18px 4px;font-size:13px;font-weight:700;color:var(--teal);border-bottom:1px solid var(--line)}
+.empty{padding:40px 18px;text-align:center;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:0}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.list li.sel{font-weight:700}
+.list button{min-height:38px;padding:8px 12px;font-size:14px}
+.warnline{color:var(--claret);font-weight:600}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.fields{grid-template-columns:minmax(0,1fr)}.kv{grid-template-columns:minmax(0,1fr)}.kv div:nth-child(odd){padding-bottom:0;border-bottom:0;font-size:13px}}
+/* print report */
+#report{display:none}
+@media print{
+  @page{size:A4;margin:12mm 14mm}
+  :root{color-scheme:light}
+  body{background:#fff;color:#000;font-size:11pt}
+  #app{display:none!important}
+  #report{display:block}
+  .rp{page-break-after:always}.rp:last-child{page-break-after:auto}
+  .rp h1{font-size:20pt;margin:0 0 2mm}
+  .rp .meta{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:3mm;margin-bottom:5mm;font-size:10pt}
+  .rp table{width:100%;border-collapse:collapse;margin-bottom:3mm}
+  .rp th{text-align:left;width:38%;font-weight:500;color:#333;vertical-align:top}
+  .rp th,.rp td{border:1px solid #999;padding:1mm 2.5mm;font-size:9pt}
+  .rp td{font-weight:600;overflow-wrap:anywhere}
+  .rp h3{font-size:10.5pt;margin:3mm 0 1.5mm;text-transform:none}
+  .rp .sig{display:grid;grid-template-columns:1fr 1fr;gap:12mm;margin-top:9mm;font-size:10pt;break-inside:avoid}
+  .rp .sig div{border-top:1px solid #000;padding-top:2mm}
+  .rp .foot{font-size:8.5pt;color:#444;margin-top:6mm}
+}
+</style>
+</head>
+<body>
+<div id="app">
+<header class="band">
+  <h1>AirTag tag reader</h1>
+  <p class="lede">Scan an Apple AirTag over NFC (or paste the link it opens), record what it reports, and print a signed exhibit sheet for the client.</p>
+</header>
+
+<main class="band grid">
+  <section class="stack-gap">
+    <div class="panel stack-gap">
+      <h2>1. Read the tag</h2>
+      <div id="nfcStatus" class="status">Checking whether this phone can read NFC tags…</div>
+      <div class="row">
+        <button id="scanBtn" type="button">Scan AirTag (NFC)</button>
+        <button id="stopBtn" type="button" class="ghost" hidden>Stop</button>
+      </div>
+      <ol class="how">
+        <li><b>Android (Chrome):</b> press Scan, then hold the back of the phone on the white side of the AirTag.</li>
+        <li><b>iPhone:</b> hold the top of the iPhone on the white side of the AirTag, tap the notification, copy the address of the page that opens and paste it below.</li>
+      </ol>
+      <div>
+        <label for="urlIn">Or paste the tag link</label>
+        <textarea id="urlIn" class="mono" placeholder="https://found.apple.com/airtag?pid=5500&amp;…"></textarea>
+      </div>
+      <div class="row"><button id="parseBtn" type="button" class="ghost">Read pasted link</button></div>
+    </div>
+
+    <div class="panel stack-gap">
+      <h2>2. Case details</h2>
+      <div class="fields">
+        <div><label for="f_case">Case reference</label><input id="f_case" data-case></div>
+        <div><label for="f_client">Client</label><input id="f_client" data-case></div>
+        <div><label for="f_examiner">Examiner</label><input id="f_examiner" data-case></div>
+        <div><label for="f_org">Organisation</label><input id="f_org" data-case value="Prototype I.T Consultants"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Tags in this case</h2>
+      <ul id="tagList" class="list"></ul>
+      <p class="note" id="listNote">No tags recorded yet.</p>
+      <div class="row" style="margin-top:14px">
+        <button id="printBtn" type="button">Print report</button>
+        <button id="jsonBtn" type="button" class="ghost">Export JSON</button>
+        <button id="clearBtn" type="button" class="ghost">Clear all</button>
+      </div>
+      <p class="note" id="clearConfirm" hidden style="margin-top:10px"><span class="warnline">Delete every tag in this case?</span> <button id="clearYes" type="button" class="ghost">Yes, delete</button> <button id="clearNo" type="button" class="ghost">Keep</button></p>
+    </div>
+  </section>
+
+  <section class="stack-gap">
+    <div class="card" id="card"><div class="empty">Scan a tag or paste its link. The record appears here.</div></div>
+    <div class="panel stack-gap" id="detailPanel" hidden>
+      <h2>3. Details from Apple's page</h2>
+      <p class="note">The tag's link holds the serial number in encrypted form, so only Apple's page can show it. <a id="appleLink" href="#" target="_blank" rel="noopener">Open Apple's page for this tag</a>, then copy what it shows into these fields.</p>
+      <div class="fields">
+        <div><label for="d_exhibit">Exhibit number</label><input id="d_exhibit" data-tag></div>
+        <div><label for="d_serial">Serial number</label><input id="d_serial" data-tag class="mono" autocapitalize="characters"></div>
+        <div><label for="d_model">Model</label><select id="d_model" data-tag><option value="">Not checked</option><option>A2187 · AirTag (1st generation)</option><option>A2937 · AirTag (2nd generation)</option><option>Other / unknown</option></select></div>
+        <div><label for="d_phone">Owner phone (last 4 shown)</label><input id="d_phone" data-tag inputmode="numeric" maxlength="12" placeholder="e.g. •••• 4821"></div>
+        <div class="full"><label for="d_lost">Lost Mode message (if shown)</label><textarea id="d_lost" data-tag></textarea></div>
+        <div class="full"><label for="d_how">How it was discovered</label><input id="d_how" data-tag placeholder="e.g. iPhone alert “AirTag Found Moving With You” on 2 Dec; screenshot kept"></div>
+        <div class="full"><label for="d_where">Where it was found</label><input id="d_where" data-tag placeholder="e.g. Inside rear bumper, white Toyota Corolla"></div>
+        <div class="full"><label for="d_notes">Notes</label><textarea id="d_notes" data-tag></textarea></div>
+      </div>
+      <div class="row"><button id="delBtn" type="button" class="ghost">Remove this tag</button></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<div id="report"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY = 'airtag-reader-v1';
+let state = {case:{}, tags:[], sel:null};
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.tags)) state = s; } catch(e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e) {} };
+
+/* Known meanings of the found.apple.com query fields, from public reverse-engineering (not Apple documentation). */
+const PARAMS = {
+  pid:['Product ID', v => ({'5500':'0x5500 · AirTag'}[v.toLowerCase()] || '0x'+v)],
+  pt:['Vendor / product type', v => v.toLowerCase()==='004c' ? '0x004C · Apple Inc.' : '0x'+v],
+  fv:['Firmware (encoded)', v => v],
+  b:['Battery / status byte', v => v],
+  dg:['Flags', v => v], z:['Flags', v => v], c:['Flags', v => v],
+  pi:['Encrypted identity', v => v], e:['Encrypted payload', v => v]
+};
+
+function now(){ const d=new Date(), p=n=>String(n).padStart(2,'0'); const o=-d.getTimezoneOffset(), sg=o>=0?'+':'-';
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} (UTC${sg}${p(Math.floor(Math.abs(o)/60))}:${p(Math.abs(o)%60)})`; }
+
+async function sha256(t){ try { const b=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); } catch(e){ return 'unavailable in this browser'; } }
+
+async function addTag(raw, method, nfcUid){
+  raw = (raw||'').trim();
+  let u; try { u = new URL(raw); } catch(e) { setStatus('That is not a valid link. Copy the full address starting with https://', 'warn'); return; }
+  const isApple = /(^|\.)found\.apple\.com$/i.test(u.hostname);
+  const params = [...u.searchParams.entries()];
+  const tag = { id: Date.now().toString(36), raw, method, nfcUid: nfcUid||'', scanned: now(), host:u.hostname, path:u.pathname,
+    params, hash: await sha256(raw), isApple, d:{} };
+  const dup = state.tags.find(t => t.raw === raw);
+  state.tags.push(tag); state.sel = tag.id; save(); render();
+  setStatus(isApple ? `Tag read${dup ? ' (same link as an earlier tag — likely the same AirTag)' : ''}. Now open Apple's page and fill in step 3.` :
+    'Link read, but it is not a found.apple.com link, so it may not be an AirTag.', isApple ? 'ok' : 'warn');
+  $('#urlIn').value = '';
+}
+
+function setStatus(msg, kind){ const el=$('#nfcStatus'); el.className='status '+(kind||''); el.innerHTML=msg; }
+
+/* NFC */
+let abortCtl = null;
+if (location.protocol !== 'https:' && 'NDEFReader' in window) { setStatus('This page was opened from a file, not an https:// web address, so Chrome will not let it use NFC. Open it from the hosted link instead, or use the paste option below.', 'warn'); }
+else if ('NDEFReader' in window) setStatus('NFC reading is available on this phone. Press Scan to start.', 'ok');
+else { setStatus('This browser cannot read NFC directly (only Chrome on Android can). Use the paste option below.', 'warn'); $('#scanBtn').disabled = true; }
+
+$('#scanBtn').onclick = async () => {
+  try {
+    const r = new NDEFReader(); abortCtl = new AbortController();
+    await r.scan({signal: abortCtl.signal});
+    setStatus('<span class="pulse"></span> Waiting for a tag. Hold the phone on the white side of the AirTag.', 'live');
+    $('#stopBtn').hidden = false;
+    r.onreadingerror = () => setStatus('The tag could not be read. Hold still and try again.', 'warn');
+    r.onreading = ev => {
+      let url = '';
+      for (const rec of ev.message.records) {
+        if (rec.recordType === 'url' || rec.recordType === 'absolute-url') { url = new TextDecoder().decode(rec.data); break; }
+        if (rec.recordType === 'text') { const t = new TextDecoder(rec.encoding||'utf-8').decode(rec.data); if (/^https?:/i.test(t)) url = t; }
+      }
+      if (!url) { setStatus('A tag was read but it held no link. It is probably not an AirTag.', 'warn'); return; }
+      addTag(url, 'NFC (Web NFC, Android)', ev.serialNumber);
+    };
+  } catch (e) {
+    const why = {
+      NotAllowedError: 'NFC permission was blocked for this page. In Chrome, tap the icon left of the address, open Permissions (or Site settings), set NFC to Allow, then reload.',
+      NotSupportedError: 'The phone reports no usable NFC reader. Open phone Settings, search for “NFC”, switch it on, then reload this page.',
+      NotReadableError: 'NFC is switched off or busy. Open phone Settings, search for “NFC”, switch it on, close other NFC apps (e.g. tap-to-pay), then reload.',
+      SecurityError: 'This page must be opened from an https:// web address, not from a downloaded file.'
+    }[e.name] || ('NFC could not start (' + esc(e.name || '') + ': ' + esc(e.message) + ').');
+    setStatus(why + '<br><small>Page address type: ' + esc(location.protocol) + '</small>', 'warn');
+  }
+};
+$('#stopBtn').onclick = () => { abortCtl?.abort(); $('#stopBtn').hidden = true; setStatus('Scanning stopped.', ''); };
+$('#parseBtn').onclick = () => addTag($('#urlIn').value, 'Link pasted (iPhone / manual)');
+
+/* case + tag fields */
+document.querySelectorAll('[data-case]').forEach(el => {
+  if (state.case[el.id] != null) el.value = state.case[el.id];
+  el.addEventListener('input', () => { state.case[el.id] = el.value; save(); });
+});
+const cur = () => state.tags.find(t => t.id === state.sel);
+document.querySelectorAll('[data-tag]').forEach(el => el.addEventListener('input', () => { const t=cur(); if(!t) return; t.d[el.id]=el.value; save(); renderCard(); renderList(); }));
+
+function rows(t){
+  const r = [
+    ['Read at', t.scanned], ['Read by', t.method],
+    ...(t.nfcUid ? [['NFC chip UID', t.nfcUid]] : []),
+    ['Link host', t.host + (t.isApple ? '' : '  (not Apple)')]
+  ];
+  const p = t.params.map(([k,v]) => [ (PARAMS[k]?.[0] || k) + ` (${k})`, PARAMS[k] ? PARAMS[k][1](v) : v ]);
+  const d = t.d, det = [['Exhibit number', d.d_exhibit], ['Serial number', d.d_serial], ['Model', d.d_model], ['Owner phone (last 4)', d.d_phone], ['Lost Mode message', d.d_lost], ['How discovered', d.d_how], ['Where found', d.d_where], ['Notes', d.d_notes]];
+  return {r, p, det, integ:[['Full link as read', t.raw], ['SHA-256 of link', t.hash]]};
+}
+
+function renderCard(){
+  const t = cur(), card = $('#card');
+  $('#detailPanel').hidden = !t;
+  if (!t) { card.innerHTML = '<div class="empty">Scan a tag or paste its link. The record appears here.</div>'; return; }
+  const {r,p,det,integ} = rows(t), idx = state.tags.indexOf(t)+1;
+  const kv = a => '<div class="kv">' + a.map(([k,v]) => `<div>${esc(k)}</div><div${/link|SHA|UID|pi|\(e\)/.test(k)?' class="mono"':''}>${v ? esc(v) : '<span style="color:var(--mute);font-weight:400">—</span>'}</div>`).join('') + '</div>';
+  card.innerHTML = `<div class="card-head"><b>${esc(t.d.d_exhibit || 'Tag ' + idx)}</b><span class="tagno">${esc(t.scanned)}</span></div>
+    ${kv(r)}<div class="sub">What the tag reported</div>${p.length ? kv(p) : '<div class="empty" style="padding:14px">The link had no data fields.</div>'}
+    <div class="sub">From Apple's page and the examiner</div>${kv(det)}
+    <div class="sub">Integrity</div>${kv(integ)}`;
+  $('#appleLink').href = t.isApple ? t.raw : '#';
+  document.querySelectorAll('[data-tag]').forEach(el => el.value = t.d[el.id] || '');
+}
+
+function renderList(){
+  const ul = $('#tagList');
+  $('#listNote').hidden = state.tags.length > 0;
+  ul.innerHTML = state.tags.map((t,i) => `<li class="${t.id===state.sel?'sel':''}"><span>${esc(t.d.d_exhibit || 'Tag ' + (i+1))} · ${esc(t.d.d_serial || 'serial not entered')}</span><button type="button" class="ghost" data-open="${esc(t.id)}">Open</button></li>`).join('');
+  ul.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { state.sel = b.dataset.open; save(); render(); });
+}
+function render(){ renderCard(); renderList(); }
+
+$('#delBtn').onclick = () => { state.tags = state.tags.filter(t => t.id !== state.sel); state.sel = state.tags.at(-1)?.id || null; save(); render(); };
+$('#clearBtn').onclick = () => $('#clearConfirm').hidden = false;
+$('#clearNo').onclick = () => $('#clearConfirm').hidden = true;
+$('#clearYes').onclick = () => { state.tags = []; state.sel = null; save(); render(); $('#clearConfirm').hidden = true; };
+
+$('#jsonBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify({case:state.case, exported:now(), tags:state.tags}, null, 2)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `airtag-case-${(state.case.f_case||'export').replace(/[^\w-]+/g,'_')}.json`; a.click();
+};
+
+function buildReport(){
+  document.querySelectorAll('[data-case]').forEach(el => state.case[el.id] = el.value);
+  const c = state.case, tbl = a => '<table>' + a.map(([k,v]) => `<tr><th>${esc(k)}</th><td>${esc(v || '—')}</td></tr>`).join('') + '</table>';
+  $('#report').innerHTML = state.tags.map((t,i) => { const {r,p,det,integ} = rows(t); return `<section class="rp">
+    <h1>AirTag examination record</h1>
+    <div class="meta"><span>${esc(c.f_org||'')}${c.f_case ? ' · Case ' + esc(c.f_case) : ''}</span><span>${esc(t.d.d_exhibit || 'Tag ' + (i+1))} · page ${i+1} of ${state.tags.length}</span></div>
+    ${tbl([['Client', c.f_client], ['Examiner', c.f_examiner], ...r])}
+    <h3>Examiner and Apple page details</h3>${tbl(det)}
+    <h3>Data reported by the tag</h3>${p.length ? tbl(p) : '<p>No data fields in link.</p>'}
+    <h3>Integrity</h3>${tbl(integ)}
+    <div class="sig"><div>Examiner signature and date</div><div>Received by (client) and date</div></div>
+    <p class="foot">Field meanings other than the link itself come from public reverse-engineering of AirTag NFC links, not Apple documentation. The serial number and owner phone digits are as shown on Apple's found.apple.com page at the time of examination. Report printed ${esc(now())}.</p>
+  </section>`; }).join('') || '<section class="rp"><h1>AirTag examination record</h1><p>No tags recorded.</p></section>';
+}
+window.addEventListener('beforeprint', buildReport);
+$('#printBtn').onclick = () => { buildReport(); window.print(); };
+
+window.__addTag = addTag;
+render();
+}
+</script>
+</body>
+</html>
